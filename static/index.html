@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grounded Document Q&amp;A Assistant with Citations</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- ================================================================
+         SIDEBAR: Upload PDFs, Grounding Toggle, Index Stats & API Key
+         ================================================================ -->
+    <aside id="sidebar" class="sidebar" aria-label="Knowledge Base Controls">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="9" y1="13" x2="15" y2="13"/>
+              <line x1="9" y1="17" x2="13" y2="17"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">Grounded Q&amp;A</div>
+            <div class="brand-sub">Hybrid RAG &middot; Citations</div>
+          </div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close sidebar" title="Close sidebar">
+          &times;
+        </button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <!-- 1. PDF Upload Dropzone -->
+        <section class="sidebar-section">
+          <div class="section-label">1. Upload PDF Documents</div>
+          <label id="dropzone" class="dropzone" for="pdfInput">
+            <input id="pdfInput" type="file" accept=".pdf,application/pdf" multiple hidden />
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div class="dropzone-title">Drop PDFs here or browse</div>
+            <div class="dropzone-hint">Parsed page-by-page into ~500-char chunks</div>
+          </label>
+          <div id="uploadStatus" class="upload-status" hidden></div>
+        </section>
+
+        <!-- 2. Indexed Knowledge Base Stats -->
+        <section class="sidebar-section">
+          <div class="section-header-row">
+            <div class="section-label">2. Indexed Knowledge Base</div>
+            <button id="clearIndexBtn" class="text-btn danger" hidden>Clear All</button>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat-card">
+              <div id="statDocs" class="stat-value">0</div>
+              <div class="stat-label">PDFs</div>
+            </div>
+            <div class="stat-card">
+              <div id="statPages" class="stat-value">0</div>
+              <div class="stat-label">Pages</div>
+            </div>
+            <div class="stat-card">
+              <div id="statChunks" class="stat-value">0</div>
+              <div class="stat-label">Chunks</div>
+            </div>
+          </div>
+
+          <div id="docList" class="doc-list">
+            <div class="doc-empty">No PDFs indexed yet.</div>
+          </div>
+        </section>
+
+        <!-- 3. Strict Grounded Mode Toggle -->
+        <section class="sidebar-section">
+          <div class="section-label">3. Grounding Control</div>
+          <label class="toggle-card" for="strictModeToggle">
+            <div class="toggle-copy">
+              <div class="toggle-title">Strict Grounded Mode</div>
+              <div class="toggle-sub">Anti-hallucination: answer ONLY from PDF excerpts with citations.</div>
+            </div>
+            <div class="switch">
+              <input id="strictModeToggle" type="checkbox" checked />
+              <span class="slider"></span>
+            </div>
+          </label>
+        </section>
+
+        <!-- 4. Gemini API Key Status -->
+        <section class="sidebar-section">
+          <div class="section-label">4. Gemini API Key</div>
+          <div id="envKeyBadge" class="key-status-ok" hidden>
+            <span class="dot-ok"></span>
+            <span>Loaded from <code>.env</code> environment</span>
+          </div>
+          <div id="manualKeyBox" class="manual-key-box" hidden>
+            <input
+              id="apiKeyInput"
+              type="password"
+              class="key-input"
+              placeholder="Paste GEMINI_API_KEY (session only)"
+              autocomplete="off"
+            />
+            <div class="key-hint">Or add <code>GEMINI_API_KEY</code> to your <code>.env</code> file.</div>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <!-- ================================================================
+         MAIN WORKSPACE: Header Bar, Pipeline / Chat Thread & Composer
+         ================================================================ -->
+    <main class="main-workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Open sidebar" title="Open sidebar">
+            &#9776;
+          </button>
+          <div>
+            <h1 class="topbar-title">Grounded Document Q&amp;A Assistant</h1>
+            <div class="topbar-meta">
+              <span id="modePill" class="pill pill-strict">
+                <span class="pill-dot"></span> Strict Grounded Mode
+              </span>
+              <span id="indexPill" class="pill pill-neutral">
+                No PDFs indexed
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="clearChatBtn" class="btn-secondary" hidden>Clear Chat</button>
+          <button id="themeToggleBtn" class="icon-btn" aria-label="Toggle color theme" title="Toggle light/dark theme">
+            <span id="themeIcon">&#9790;</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Scrollable Conversation / Onboarding Area -->
+      <div id="chatScroll" class="chat-scroll">
+        <!-- Empty State / 4-Step Pipeline Overview -->
+        <section id="emptyState" class="empty-state">
+          <div class="hero-banner">
+            <div class="hero-kicker">HYBRID RAG &middot; ZERO HEAVY FRAMEWORKS</div>
+            <h2>Ask questions grounded directly in your PDFs.</h2>
+            <p>
+              Built with <code>PyMuPDF</code>, <code>all-MiniLM-L6-v2</code>, pure <code>NumPy</code> cosine + keyword reranking, and <code>gemini-3.5-flash-lite</code>.
+            </p>
+          </div>
+
+          <div class="pipeline-grid">
+            <div class="pipeline-card">
+              <div class="step-badge">01</div>
+              <h3>Page-by-Page Extraction</h3>
+              <p>Splits every PDF page into ~500-character overlapping chunks tagged with source filename and page number.</p>
+            </div>
+            <div class="pipeline-card">
+              <div class="step-badge">02</div>
+              <h3>NumPy Vector Matrix</h3>
+              <p>Encodes chunks with <code>all-MiniLM-L6-v2</code> into a lightweight 2D NumPy matrix—no vector database needed.</p>
+            </div>
+            <div class="pipeline-card">
+              <div class="step-badge">03</div>
+              <h3>Hybrid Reranking</h3>
+              <p>Combines cosine similarity with a keyword-overlap bonus so exact terms and section numbers rank higher.</p>
+            </div>
+            <div class="pipeline-card">
+              <div class="step-badge">04</div>
+              <h3>Cited Answers</h3>
+              <p>Generates answers with inline <code>[Source, Page X]</code> citations and inspectable confidence scores.</p>
+            </div>
+          </div>
+
+          <div id="starterPrompts" class="starter-prompts" hidden>
+            <div class="starter-label">Try a quick question on your indexed PDFs:</div>
+            <div class="starter-chips">
+              <button class="chip-btn" data-prompt="Summarize the key points of the uploaded documents with citations.">
+                Summarize key points with citations
+              </button>
+              <button class="chip-btn" data-prompt="What important rules, requirements, or numbers are mentioned?">
+                Extract key rules &amp; numbers
+              </button>
+              <button class="chip-btn" data-prompt="List the main sections or topics covered across the pages.">
+                List main topics covered
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Dynamic Chat Messages -->
+        <section id="chatMessages" class="chat-messages" hidden></section>
+      </div>
+
+      <!-- Bottom Query Composer -->
+      <footer class="composer-bar">
+        <form id="askForm" class="composer-form">
+          <textarea
+            id="queryInput"
+            class="composer-input"
+            rows="1"
+            placeholder="Upload a PDF in the sidebar to ask questions..."
+            disabled
+          ></textarea>
+          <button id="sendBtn" class="send-btn" type="submit" disabled aria-label="Send question">
+            <span>Ask</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="22" y1="2" x2="11" y2="13"/>
+              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+            </svg>
+          </button>
+        </form>
+        <div class="composer-hint">
+          Press <kbd>Enter</kbd> to send &middot; <kbd>Shift + Enter</kbd> for a new line
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
